@@ -14,6 +14,7 @@ import re
 import json
 import subprocess
 from pathlib import Path
+from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple
 import httpx
 from dotenv import load_dotenv
@@ -24,6 +25,7 @@ from .tts_engine import TTSManager
 from .kinetic_subtitle_compiler import KineticSubtitleCompiler, SubtitleQAService
 from .card_overlay_generator import CardOverlayGenerator
 from .youtube_intelligence_service import YouTubeIntelligenceService
+from .trend_signal_service import TrendSignalService
 from .cache_service import ContentCacheService
 from .skill_runtime import YouTubeSkillRuntime
 from ..models.editorial_profile import EditorialProfile
@@ -55,15 +57,17 @@ class ContentPackagerService:
         end_time: float = 0.0,
         visual_headline: str = "",
         key_terms: Optional[List[str]] = None,
+        virality_score: Optional[float] = None,
+        viral_reasoning: str = "",
+        hook_formula: str = "",
         channel_name: str = "Creator Studio",
         channel_niche: Optional[str] = None,
         target_audience: Optional[str] = None,
         brand_voice: str = "Direct, engaging, authentic",
         output_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Runs Role 06 Content Packager to produce 5 distinct title candidates, description, tags, and hashtags.
-        Employs dynamic content understanding across all content categories and deeply executes Jake Schincariol's
-        YouTube creator skills (yt-seo, yt-package, yt-script) at runtime.
+        """Runs Role 06 Content Packager to produce 5 distinct title candidates, trend-aware description,
+        4-tier 500-char tags, hashtags, and a deterministic SEO audit.
         """
         # Dynamic content classification (no hardcoded creator-education assumptions)
         effective_vtitle = video_title or central_idea or "Short Highlight"
@@ -71,6 +75,15 @@ class ContentPackagerService:
         detected_type = content_intel["content_type"]
         dyn_audience = target_audience or content_intel["target_audience"]
         dyn_niche = channel_niche or detected_type.replace("_", " ").title()
+
+        # Fetch live YouTube Search Autocomplete trend signals (zero quota, offline-safe)
+        trend_info = TrendSignalService.get_trending_queries(
+            video_title=effective_vtitle,
+            central_idea=central_idea,
+            transcript=transcript,
+        )
+        trending_queries = trend_info.get("trending_queries", [])
+        trending_str = ", ".join(trending_queries) if trending_queries else "None (offline fallback)"
 
         # Load Jake Schincariol skill directives from skills/
         skill_guidance = YouTubeSkillRuntime.get_package_seo_guidance()
@@ -80,6 +93,7 @@ class ContentPackagerService:
 
         data = {
             "clip_id": clip_id,
+            "current_date": datetime.now().strftime("%B %Y"),
             "video_title": effective_vtitle,
             "transcript": transcript or "Highlight excerpt",
             "start_time": f"{start_time:.1f}s",
@@ -87,6 +101,10 @@ class ContentPackagerService:
             "central_idea": central_idea or effective_vtitle,
             "opening_hook": opening_hook or (transcript.split(".")[0][:60] if transcript else effective_vtitle),
             "visual_headline": visual_headline or central_idea or effective_vtitle,
+            "hook_formula": hook_formula or "Curiosity / Direct Lead",
+            "virality_score": str(virality_score if virality_score is not None else "N/A"),
+            "viral_reasoning": viral_reasoning or "High-retention moment with strong standalone payoff",
+            "trending_queries": trending_str,
             "skill_guidance": skill_guidance,
         }
 
@@ -96,7 +114,7 @@ class ContentPackagerService:
 
         # Multi-dimensional cache lookup (invalidates stale schema versions)
         cache_key = ContentCacheService.compute_packaging_cache_key(
-            transcript_text=f"{transcript or central_idea}::{effective_vtitle}::v3_5titles_jake",
+            transcript_text=f"{transcript or central_idea}::{effective_vtitle}::v4_trend_seo",
             central_idea=central_idea,
             opening_hook=opening_hook,
             channel_niche=dyn_niche,
@@ -154,6 +172,7 @@ class ContentPackagerService:
             text=transcript or central_idea,
             hook=opening_hook,
             video_title=effective_vtitle,
+            trending_queries=trending_queries,
         )
 
         if not package or not isinstance(package, dict) or not package.get("titles") or len(package.get("titles", [])) < 3:
@@ -165,6 +184,8 @@ class ContentPackagerService:
                 "description": synth["description"],
                 "tags": synth["tags"],
                 "hashtags": synth["hashtags"],
+                "trending_queries": trending_queries,
+                "trend_source": trend_info.get("source", "offline_fallback"),
                 "opening_hook": synth.get("opening_hook", opening_hook),
                 "inferred_content_type": detected_type,
                 "inferred_content_understanding": synth.get("inferred_content_understanding", ""),
@@ -190,12 +211,22 @@ class ContentPackagerService:
                 existing_titles.extend(synth["titles"][:needed])
                 package["titles"] = existing_titles
 
+            # Enforce 4-tier 500-char tag budget & merge live trending queries
+            package["tags"] = YouTubeIntelligenceService.build_tiered_tags(
+                primary_entity=central_idea or effective_vtitle,
+                base_tags=package.get("tags", []),
+                entities=key_terms or [],
+                trending_queries=trending_queries,
+            )
+            package["trending_queries"] = trending_queries
+            package["trend_source"] = trend_info.get("source", "offline_fallback")
+
             # Ensure Jake's fields are populated
             package["clip_id"] = clip_id
             package["inferred_content_type"] = package.get("inferred_content_type") or detected_type
             package["metadata_evidence"] = package.get("metadata_evidence") or content_intel["evidence"]
             package["skill_guidance_used"] = [
-                "yt-seo: search snippet in first 2 lines & disambiguation tags",
+                "yt-seo: search snippet in first 2 lines & 4-tier 500-char disambiguation tags",
                 "yt-package: 40/60 char desktop/mobile cutoffs & entity primacy",
                 "yt-script: 5-property hook score integration",
             ]
@@ -208,6 +239,21 @@ class ContentPackagerService:
         # Execute yt-script hookscore.py on opening hook at runtime
         hook_to_score = package.get("opening_hook") or opening_hook or (package.get("titles", [{}])[0].get("text", ""))
         package["hook_scoring"] = YouTubeSkillRuntime.score_hook(hook_to_score)
+
+        # Run deterministic yt-seo Query Test & 500-char tag audit
+        rec_i = package.get("recommended_title_index", 0)
+        titles_list = package.get("titles", [])
+        active_title = (
+            titles_list[rec_i].get("text", "")
+            if titles_list and isinstance(rec_i, int) and 0 <= rec_i < len(titles_list) and isinstance(titles_list[rec_i], dict)
+            else effective_vtitle
+        )
+        package["seo_audit"] = YouTubeIntelligenceService.audit_seo_package(
+            title=active_title,
+            description=package.get("description", ""),
+            tags=package.get("tags", []),
+            trending_queries=trending_queries,
+        )
 
         # Cache generated package
         ContentCacheService.set(cache_key, "packaging", package)

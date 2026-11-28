@@ -24,11 +24,13 @@ CRITICAL DIRECTIVE — DYNAMIC CONTENT UNDERSTANDING:
       - Select and explain the single strongest recommended title.
 
    B. DESCRIPTION & THE QUERY TEST (from yt-seo):
-      - The first two lines are the ONLY lines visible before "...more" and serve as the search snippet. State what the viewer gets or is watching in the exact words a real person searches for.
+      - The first two lines are the ONLY lines visible before "...more" and serve as the search snippet.
+        * Line 1: Answer the #1 trending search query directly using the exact entity and action from the clip.
+        * Line 2: Open a curiosity loop tied to the clip's virality reasoning/payoff without spoiling the ending.
       - 50 to 120 words total in natural, engaging copy.
-      - Explain what is actually happening in the clip: the subject, performance, debate, or highlight.
-      - Incorporate search terms naturally.
-      - NEVER dump raw transcripts verbatim or use formulaic templates like "Key Takeaway from [Video]:" or "Did you know this? Drop a comment below!".
+      - Include one clip-specific question or debate prompt in the middle body to drive comment velocity (NEVER generic "Drop a comment below!").
+      - Incorporate live trending search terms naturally.
+      - NEVER dump raw transcripts verbatim or use formulaic templates like "Key Takeaway from [Video]:".
       - Do NOT claim educational or technical analysis if the clip is entertainment, music, or comedy.
 
    C. HASHTAGS:
@@ -36,10 +38,13 @@ CRITICAL DIRECTIVE — DYNAMIC CONTENT UNDERSTANDING:
       - Strictly relevant to the actual subject, entities, artist, game, or topic.
       - Do NOT use generic tags like #VideoEditing, #CreatorTips, #Productivity, #AudioProduction unless specifically supported by the content.
 
-   D. YOUTUBE SEARCH TAGS (from yt-seo):
-      - Up to 15 substantive plain-text keywords (NEVER use '#' symbols).
-      - Focus on search disambiguation: entity names, artist names, song titles, show names, common misspellings, and high-intent search queries.
-      - No duplicate tags, no generic creator fluff.
+   D. 4-TIER YOUTUBE SEARCH TAGS (up to 500 chars total, max 15 tags):
+      - Substantive plain-text keywords (NEVER use '#' symbols).
+      - Tier 1 (Exact-Match Trending): 3-5 real trending queries from the provided live autocomplete signals.
+      - Tier 2 (Long-Tail Intent): 3-4 specific questions or scenario phrases viewers type.
+      - Tier 3 (Entity & Disambiguation): 3-4 speaker/artist/game names, abbreviations, and common misspellings.
+      - Tier 4 (Niche Anchors): 2-3 specific category + format tags (e.g. "GTA 6 Shorts", never generic "ViralShorts", "Trending", or "Explore").
+      - No duplicate tags, total combined character count <= 500 chars.
 
 OUTPUT FORMAT:
 Return strictly valid JSON only matching the schema. No markdown code blocks, no extraneous commentary.

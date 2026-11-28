@@ -43,3 +43,68 @@ def test_fetch_youtube_autocomplete_caches_and_handles_offline():
     with patch("httpx.Client.get", side_effect=RuntimeError("Offline")):
         offline = TrendSignalService.fetch_youtube_autocomplete("python")
         assert offline == []
+
+
+def test_build_tiered_tags_respects_500_char_limit_and_strips_fluff():
+    from backend.app.services.youtube_intelligence_service import YouTubeIntelligenceService
+
+    tags = YouTubeIntelligenceService.build_tiered_tags(
+        primary_entity="GTA 6",
+        base_tags=["ViralShorts", "Trending", "Explore", "GTA 6 Gameplay", "Open World"],
+        entities=["Lucia", "Jason", "Vice City"],
+        trending_queries=["gta 6 trailer 2", "gta 6 release date 2026", "gta 6 map leaks"],
+    )
+    assert len(tags) <= 15
+    assert sum(len(t) for t in tags) <= 500
+    low_tags = {t.lower() for t in tags}
+    assert "viralshorts" not in low_tags
+    assert "trending" not in low_tags
+    assert "explore" not in low_tags
+    assert "gta 6 trailer 2" in low_tags
+    assert "gta 6 release date 2026" in low_tags
+
+
+def test_audit_seo_package_query_test_and_score():
+    from backend.app.services.youtube_intelligence_service import YouTubeIntelligenceService
+
+    audit = YouTubeIntelligenceService.audit_seo_package(
+        title="GTA 6 Secret Safe Code Trick",
+        description=(
+            "GTA 6 secret safe code trick lets you read the lock in seconds.\n"
+            "Here is how players are beating the mission without alerting guards.\n\n"
+            "Did you spot this detail? #Shorts #GTA6"
+        ),
+        tags=["gta 6 secret safe", "gta 6 mission trick", "GTA 6", "Shorts", "YouTubeShorts"],
+        trending_queries=["gta 6 secret safe", "gta 6 gameplay"],
+    )
+    assert audit["query_test_passed"] is True
+    assert audit["seo_score"] >= 70
+    assert "gta 6 secret safe" in audit["trending_matches"]
+    assert audit["tag_char_count"] <= 500
+
+
+def test_package_content_injects_virality_and_trends():
+    from backend.app.services.timeline_compositor import ContentPackagerService
+
+    with patch(
+        "backend.app.services.trend_signal_service.TrendSignalService.get_trending_queries",
+        return_value={
+            "seed_queries": ["Color Grading"],
+            "trending_queries": ["color grading davinci resolve 2026", "never crush shadows"],
+            "source": "youtube_autocomplete",
+        },
+    ):
+        pkg = ContentPackagerService.package_content(
+            clip_id="test_trend_pkg_01",
+            transcript="Never crush your shadows when color grading video or you lose dynamic range.",
+            central_idea="Color Grading",
+            opening_hook="Never crush your shadows completely",
+            video_title="Pro Color Grading Guide",
+            virality_score=94.0,
+            viral_reasoning="Strong contrarian warning in first 3 seconds",
+            hook_formula="Negative Warning",
+        )
+    assert pkg["trend_source"] == "youtube_autocomplete"
+    assert "color grading davinci resolve 2026" in pkg["trending_queries"]
+    assert any("color grading davinci resolve 2026" in t.lower() for t in pkg["tags"])
+    assert pkg["seo_audit"]["seo_score"] > 0

@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 from .skill_runtime import YouTubeSkillRuntime
+from .trend_signal_service import TrendSignalService
 
 # Constants & thresholds from yt-package
 DESKTOP_LIMIT: int = 60
@@ -363,32 +364,167 @@ class YouTubeIntelligenceService:
         return "Insight / Story Lead"
 
     # -------------------------------------------------------------------------
-    # 5. yt-seo: Compliant Metadata Generation
+    # 5. yt-seo: Compliant & Trend-Aware Metadata Generation
     # -------------------------------------------------------------------------
+    _LOW_SIGNAL_TAGS = {
+        "viral", "viralvideo", "viralshorts", "viralmoments", "trending", "explore",
+        "fyp", "foryou", "foryoupage", "videotips", "creatoreconomy", "highlights",
+    }
+
+    @classmethod
+    def build_tiered_tags(
+        cls,
+        primary_entity: str,
+        base_tags: List[str],
+        entities: List[str],
+        trending_queries: Optional[List[str]] = None,
+        max_tags: int = 15,
+        max_chars: int = 500,
+    ) -> List[str]:
+        """Builds a 4-tier plain-text YouTube tag list within the 500-char & 15-tag budget.
+        Tier 1: Live YouTube Autocomplete trending queries
+        Tier 2: Niche & action-specific base tags
+        Tier 3: Extracted transcript/title entities
+        Tier 4: Format anchors (Shorts, YouTubeShorts)
+        """
+        candidates: List[str] = []
+        # Tier 1: Live trending queries
+        for q in (trending_queries or []):
+            candidates.append(q)
+        # Tier 2: Niche base tags + primary entity combinations
+        for b in base_tags:
+            candidates.append(b)
+        if primary_entity and primary_entity.lower() not in ("highlight", "trending highlight"):
+            candidates.append(f"{primary_entity} Shorts")
+        # Tier 3: Extracted entities
+        for e in entities:
+            if len(e) > 2:
+                candidates.append(e.title())
+        # Tier 4: Format anchors
+        candidates.extend(["Shorts", "YouTubeShorts"])
+
+        final_tags: List[str] = []
+        seen = set()
+        total_chars = 0
+
+        for raw in candidates:
+            clean = re.sub(r"[#]+", "", (raw or "")).strip()
+            if not clean or len(clean) < 2:
+                continue
+            low = clean.lower()
+            if low in cls._LOW_SIGNAL_TAGS or low in seen:
+                continue
+            if len(final_tags) >= max_tags:
+                break
+            if total_chars + len(clean) > max_chars:
+                continue
+            seen.add(low)
+            final_tags.append(clean)
+            total_chars += len(clean)
+
+        return final_tags
+
+    @classmethod
+    def audit_seo_package(
+        cls,
+        title: str,
+        description: str,
+        tags: List[str],
+        trending_queries: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Runs a deterministic yt-seo Query Test & 500-char tag budget audit."""
+        clean_title = (title or "").strip()
+        desc_lines = [ln.strip() for ln in (description or "").splitlines() if ln.strip()]
+        snippet = " ".join(desc_lines[:2]).lower()
+        title_low = clean_title.lower()
+
+        # Query test: check overlap between meaningful title tokens and first 2 lines of description
+        title_tokens = [
+            w for w in re.findall(r"\b[a-z0-9]{3,}\b", title_low)
+            if w not in {"the", "and", "for", "with", "this", "that", "how", "why", "what", "you"}
+        ]
+        matched_tokens = [w for w in title_tokens if w in snippet]
+        query_test_passed = len(matched_tokens) >= 1 and len(snippet) >= 20
+
+        # Trending matches
+        trending_matches: List[str] = []
+        tags_low = {t.lower() for t in (tags or [])}
+        for q in (trending_queries or []):
+            ql = q.lower()
+            if ql in title_low or ql in snippet or ql in tags_low:
+                trending_matches.append(q)
+
+        tag_chars = sum(len(t) for t in (tags or []))
+        fluff_found = [t for t in (tags or []) if t.lower() in cls._LOW_SIGNAL_TAGS]
+
+        score = 0
+        if 10 <= len(clean_title) <= 60:
+            score += 25
+        elif len(clean_title) <= 100:
+            score += 15
+        if query_test_passed:
+            score += 30
+        if 80 <= tag_chars <= 500 and len(tags or []) >= 5:
+            score += 25
+        elif len(tags or []) >= 1:
+            score += 12
+        if not fluff_found:
+            score += 10
+        if trending_matches:
+            score += 10
+
+        warnings: List[str] = []
+        if not query_test_passed:
+            warnings.append("First 2 description lines should echo the primary title/search keywords.")
+        if fluff_found:
+            warnings.append(f"Low-signal generic tags detected: {', '.join(fluff_found[:3])}")
+        if tag_chars > 500:
+            warnings.append(f"Tags exceed YouTube 500-char limit ({tag_chars}/500).")
+
+        return {
+            "seo_score": min(100, score),
+            "query_test_passed": query_test_passed,
+            "tag_count": len(tags or []),
+            "tag_char_count": tag_chars,
+            "tag_char_limit": 500,
+            "trending_matches": trending_matches[:5],
+            "warnings": warnings,
+        }
+
     @classmethod
     def generate_seo_metadata(cls, topic: str, headline: str, channel_handle: str = "@peakheistclips") -> Dict[str, Any]:
-        """Generates high-CTR descriptions, hashtags, and targeted tags adhering to Section 11 SEO criteria."""
+        """Generates high-CTR descriptions, hashtags, and 4-tier trend-aware tags."""
         clean_topic = topic.replace("#", "").strip()
-        tags = [
-            "Shorts",
-            "YouTubeShorts",
-            clean_topic.split()[0] if clean_topic else "Growth",
-            "VideoTips",
-            "CreatorEconomy",
-        ]
+        trend_info = TrendSignalService.get_trending_queries(video_title=clean_topic, central_idea=headline)
+        trending_queries = trend_info.get("trending_queries", [])
 
-        description = (
-            f"{headline}\n\n"
-            f"Here is the breakdown on {clean_topic}. Watch the full insight above.\n\n"
-            f"Subscribe to {channel_handle} for daily high-impact clips and lessons.\n\n"
-            f"#Shorts #{clean_topic.replace(' ', '')} #Creator"
+        entities = [w for w in re.findall(r"\b[A-Za-z0-9'-]{3,}\b", f"{clean_topic} {headline}")]
+        primary_entity = entities[0].title() if entities else (clean_topic or "Highlight")
+        tags = cls.build_tiered_tags(
+            primary_entity=primary_entity,
+            base_tags=[clean_topic] if clean_topic else [],
+            entities=entities,
+            trending_queries=trending_queries,
         )
+
+        lead_query = trending_queries[0] if trending_queries else clean_topic
+        topic_tag = re.sub(r"[^A-Za-z0-9]", "", clean_topic) or "Highlight"
+        description = (
+            f"{headline} — {lead_query} breakdown.\n"
+            f"Watch the key moment from {clean_topic} and see why viewers are talking about it.\n\n"
+            f"What's your take on {clean_topic}? Share below.\n\n"
+            f"#Shorts #{topic_tag}"
+        )
+        seo_audit = cls.audit_seo_package(headline[:60], description, tags, trending_queries)
 
         return {
             "title": headline[:60],
             "description": description,
-            "tags": tags[:15],
-            "hashtags": ["#shorts", f"#{clean_topic.replace(' ', '')}", "#creator"][:5],
+            "tags": tags,
+            "hashtags": ["#Shorts", f"#{topic_tag}"][:5],
+            "trending_queries": trending_queries,
+            "trend_source": trend_info.get("source", "offline_fallback"),
+            "seo_audit": seo_audit,
             "thumbnail_concept": {
                 "badge_text": clean_topic[:14].upper(),
                 "hook_phrase": "MUST WATCH",
@@ -507,6 +643,7 @@ class YouTubeIntelligenceService:
         hook: str,
         video_title: str = "",
         channel_handle: str = "@peakheistclips",
+        trending_queries: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Synthesizes high-performing, non-boilerplate YouTube metadata across 5 distinct title angles.
         Adheres strictly to Jake Schincariol's yt-seo and yt-package rules:
@@ -670,21 +807,17 @@ class YouTubeIntelligenceService:
         # Format 50-120 word description with first two lines search snippet
         full_description = f"{snippet_line1} {snippet_line2}\n\n{body_text}\n\n{' '.join(specific_hashtags[:5])}"
 
-        # Up to 15 substantive plain-text tags
-        final_tags = ["Shorts", "YouTubeShorts"]
-        for b in base_tags:
-            if b not in final_tags:
-                final_tags.append(b)
-        for e in entities:
-            e_cap = e.title()
-            if e_cap not in final_tags and len(e_cap) > 2:
-                final_tags.append(e_cap)
-            if len(final_tags) >= 15:
-                break
-        final_tags = final_tags[:15]
+        # 4-tier plain-text tags within YouTube's 500-char & 15-tag budget
+        final_tags = cls.build_tiered_tags(
+            primary_entity=primary_entity,
+            base_tags=base_tags,
+            entities=entities,
+            trending_queries=trending_queries,
+        )
 
         # Score opening hook with Jake's hookscore.py
         scored_hook = YouTubeSkillRuntime.score_hook(clean_hook or t_direct)
+        seo_audit = cls.audit_seo_package(t_direct, full_description, final_tags, trending_queries)
 
         return {
             "title": t_direct,
@@ -694,6 +827,8 @@ class YouTubeIntelligenceService:
             "description": full_description,
             "tags": final_tags,
             "hashtags": specific_hashtags[:5],
+            "trending_queries": trending_queries or [],
+            "seo_audit": seo_audit,
             "opening_hook": clean_hook or t_direct,
             "hook_scoring": scored_hook,
             "inferred_content_type": content_type,

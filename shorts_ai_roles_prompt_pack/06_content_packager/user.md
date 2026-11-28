@@ -1,12 +1,16 @@
 Package this YouTube Short using dynamic content understanding and Jake Schincariol's YouTube creator skills.
 
 INPUT CONTEXT:
+Current Date: {{current_date}}
 Source Video Title: {{video_title}}
 Selected Clip Spoken Transcript: {{transcript}}
 Clip Time Boundaries: {{start_time}} - {{end_time}}
 Central Idea / Core Subject: {{central_idea}}
 Opening Hook: {{opening_hook}}
 Visual Headline / Text Overlay: {{visual_headline}}
+Hook Formula: {{hook_formula}}
+Virality Score & Reasoning: {{virality_score}} — {{viral_reasoning}}
+Live Trending YouTube Search Queries: {{trending_queries}}
 
 JAKE SCHINCARIOL SKILL GUIDANCE:
 {{skill_guidance}}
