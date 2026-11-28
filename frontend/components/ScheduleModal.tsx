@@ -59,6 +59,14 @@ export function ScheduleModal({
   const [isLoadingMetadata, setIsLoadingMetadata] = useState(false);
   const [metadataSource, setMetadataSource] = useState<string | null>(null);
   const [metadataWarnings, setMetadataWarnings] = useState<string[]>([]);
+  const [seoAudit, setSeoAudit] = useState<{
+    seo_score?: number;
+    query_test_passed?: boolean;
+    tag_char_count?: number;
+    tag_char_limit?: number;
+    trending_matches?: string[];
+  } | null>(null);
+  const [trendingQueries, setTrendingQueries] = useState<string[]>([]);
 
   // Function to fetch or force-regenerate transcript-grounded AI metadata from backend
   const fetchAiMetadata = async (forceRegenerate: boolean = false) => {
@@ -104,6 +112,10 @@ export function ScheduleModal({
       setTitleAlternatives(alts);
       setMetadataSource(data.source || (forceRegenerate ? "ai_generated" : "cached_session"));
       setMetadataWarnings(data.metadata_warnings || []);
+      setSeoAudit(data.seo_audit || null);
+      setTrendingQueries(Array.isArray(data.trending_queries) ? data.trending_queries : []);
+      setSeoAudit(data.seo_audit || null);
+      setTrendingQueries(Array.isArray(data.trending_queries) ? data.trending_queries : []);
 
       onMetadataUpdate?.({
         title: newTitle,
@@ -231,7 +243,9 @@ export function ScheduleModal({
     }
   };
 
-  const parsedTagCount = tags.split(",").map((t) => t.trim()).filter(Boolean).length;
+  const parsedTagList = tags.split(",").map((t) => t.trim()).filter(Boolean);
+  const parsedTagCount = parsedTagList.length;
+  const tagCharCount = parsedTagList.reduce((sum, t) => sum + t.length, 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
@@ -495,8 +509,8 @@ export function ScheduleModal({
                 <Tag className="w-3 h-3 text-primary" />
                 <span>YouTube Search Tags (Up to 15 Substantive Keywords)</span>
               </label>
-              <span className="font-mono text-[10px] font-bold text-outline">
-                {parsedTagCount} / 15 tags
+              <span className={`font-mono text-[10px] font-bold ${tagCharCount > 500 ? "text-red-600" : "text-outline"}`}>
+                {tagCharCount} / 500 chars • {parsedTagCount} / 15 tags
               </span>
             </div>
             <input
@@ -514,6 +528,54 @@ export function ScheduleModal({
               placeholder="e.g. Tenacious D, Baby One More Time, Kung Fu Panda 4, Live Performance, Rock Cover"
               className="w-full px-3 py-2 border-2 border-primary bg-surface-container-lowest font-mono text-xs text-primary focus:outline-none focus:shadow-[2px_2px_0px_#111111]"
             />
+            {(seoAudit || trendingQueries.length > 0) && (
+              <div className="pt-1.5 space-y-1.5">
+                {seoAudit && (
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                    <span className="px-2 py-0.5 border border-primary bg-[#d5eb45] text-primary font-bold">
+                      SEO Score: {seoAudit.seo_score ?? 0}/100
+                    </span>
+                    <span className={`px-2 py-0.5 border border-primary font-bold ${seoAudit.query_test_passed ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"}`}>
+                      Query Test: {seoAudit.query_test_passed ? "PASS" : "NEEDS KEYWORD IN SNIPPET"}
+                    </span>
+                  </div>
+                )}
+                {trendingQueries.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="font-mono text-[10px] font-bold text-outline uppercase mr-1">
+                      Live Trends (+click):
+                    </span>
+                    {trendingQueries.slice(0, 6).map((tq) => {
+                      const alreadyAdded = parsedTagList.some((pt) => pt.toLowerCase() === tq.toLowerCase());
+                      return (
+                        <button
+                          key={tq}
+                          type="button"
+                          disabled={alreadyAdded || parsedTagCount >= 15 || tagCharCount + tq.length > 500}
+                          onClick={() => {
+                            const updated = [...parsedTagList, tq];
+                            setTags(updated.join(", "));
+                            onMetadataUpdate?.({
+                              title,
+                              description,
+                              tags: updated,
+                              title_alternatives: titleAlternatives,
+                            });
+                          }}
+                          className={`px-1.5 py-0.5 border border-primary font-mono text-[10px] transition-all ${
+                            alreadyAdded
+                              ? "bg-surface-container text-outline opacity-60 cursor-default"
+                              : "bg-surface-container-lowest text-primary hover:bg-[#d5eb45] cursor-pointer"
+                          }`}
+                        >
+                          {alreadyAdded ? `✓ ${tq}` : `+ ${tq}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             <p className="font-mono text-[10px] text-outline">
               Targeted search keywords (comma-separated, without #). Distinct from hashtags in the description.
             </p>

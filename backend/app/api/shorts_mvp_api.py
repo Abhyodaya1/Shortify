@@ -865,6 +865,10 @@ def get_or_generate_clip_metadata(
         central_idea=central_idea,
         opening_hook=opening_hook,
         video_title=vtitle,
+        key_terms=clip.get("key_terms") if isinstance(clip.get("key_terms"), list) else None,
+        virality_score=clip.get("virality_score"),
+        viral_reasoning=clip.get("viral_reasoning") or "",
+        hook_formula=clip.get("hook_formula") or "",
     )
 
     titles = pkg.get("titles", [])
@@ -879,6 +883,9 @@ def get_or_generate_clip_metadata(
     clip["description"] = desc
     clip["hashtags"] = hashtags
     clip["tags"] = tags
+    clip["seo_audit"] = pkg.get("seo_audit", {})
+    clip["trending_queries"] = pkg.get("trending_queries", [])
+    clip["trend_source"] = pkg.get("trend_source", "offline_fallback")
     clip["inferred_content_type"] = pkg.get("inferred_content_type", "")
     clip["inferred_content_understanding"] = pkg.get("inferred_content_understanding", "")
     clip["metadata_evidence"] = pkg.get("metadata_evidence", [])
@@ -896,6 +903,9 @@ def get_or_generate_clip_metadata(
         "description": desc,
         "hashtags": hashtags,
         "tags": tags,
+        "seo_audit": pkg.get("seo_audit", {}),
+        "trending_queries": pkg.get("trending_queries", []),
+        "trend_source": pkg.get("trend_source", "offline_fallback"),
         "opening_hook": pkg.get("opening_hook", ""),
         "hook_scoring": pkg.get("hook_scoring", {}),
         "inferred_content_type": pkg.get("inferred_content_type", ""),
