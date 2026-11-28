@@ -97,7 +97,13 @@ export function SchedulerView({
       });
       if (res.ok) {
         await fetchQueue();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(err.detail || `Publishing failed (${res.status}). Please reconnect your YouTube channel.`);
+        await fetchQueue();
       }
+    } catch (e: any) {
+      alert(`Network error: ${e.message}`);
     } finally {
       setActionInProgress(null);
     }
@@ -161,6 +167,27 @@ export function SchedulerView({
           </button>
         </div>
       </div>
+
+      {/* Authorization Expired Warning Banner */}
+      {(currentChannel?.status === "reauth_required" || (!currentChannel?.refresh_token && !currentChannel?.is_sandbox && currentChannel)) && (
+        <div className="p-4 bg-amber-100 border-2 border-primary shadow-[3px_3px_0px_#111111] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <AlertTriangle className="w-6 h-6 text-amber-700 shrink-0" />
+            <div>
+              <p className="font-bold text-sm text-primary">YouTube Authorization Expired</p>
+              <p className="text-xs text-secondary font-mono mt-0.5">
+                Your Google OAuth session for <strong>{currentChannel?.channel_title || "your channel"}</strong> has expired or was revoked. Reconnect to resume live uploads.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onOpenConnectModal}
+            className="px-4 py-2 bg-[#d5eb45] text-primary border-2 border-primary font-mono font-bold text-xs shadow-[2px_2px_0px_#111111] hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-none transition-all cursor-pointer whitespace-nowrap"
+          >
+            Reconnect Channel
+          </button>
+        </div>
+      )}
 
       {/* Grid: 4 Metric & Worker Status Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">

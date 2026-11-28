@@ -5,7 +5,6 @@ import {
   Sparkles,
   Upload,
   Play,
-  Pause,
   Download,
   Scissors,
   GripVertical,
@@ -241,28 +240,6 @@ export const PersonalShortsStudio: React.FC = () => {
   const [upfrontCardBadge, setUpfrontCardBadge] = useState<string>("CA$ 14.99");
   const [visualStyleConfig, setVisualStyleConfig] = useState<VisualStyleConfig>(DEFAULT_VISUAL_STYLE_CONFIG);
 
-  // Progressive 1-Hour Stream Batching State (Automated Full Coverage for Long Videos)
-  const [progressiveState, setProgressiveState] = useState<{
-    isActive: boolean;
-    isPaused: boolean;
-    currentBatch: number;
-    totalBatches: number;
-    statusMessage: string;
-  }>({
-    isActive: false,
-    isPaused: false,
-    currentBatch: 0,
-    totalBatches: 1,
-    statusMessage: "",
-  });
-  const progressivePauseRef = useRef<boolean>(false);
-  const progressiveRunningRef = useRef<boolean>(false);
-  const progressivePayloadRef = useRef<any>(null);
-
-  // Custom Top-K Virality Filter State
-  const [topKFilter, setTopKFilter] = useState<number | "all">("all");
-  const [customKInput, setCustomKInput] = useState<string>("5");
-
   // Predefined Backgrounds (Directly backed by real video files on disk with rich presets matching Image 8)
   const [backgroundList, setBackgroundList] = useState<BackgroundOption[]>([
     {
@@ -367,20 +344,6 @@ export const PersonalShortsStudio: React.FC = () => {
   const [activeStep, setActiveStep] = useState<string>("");
   const [currentVideo, setCurrentVideo] = useState<any>(null);
   const [clips, setClips] = useState<ClipCandidate[]>([]);
-
-  // Dynamic Top-K Filtered Clips (sorted by virality score)
-  const displayedClips = React.useMemo(() => {
-    if (topKFilter === "all" || clips.length === 0) {
-      return clips;
-    }
-    const k = typeof topKFilter === "number" ? topKFilter : Math.max(1, parseInt(customKInput, 10) || 5);
-    const sorted = [...clips].sort((a, b) => {
-      const scoreA = Number(a.virality_score ?? 0);
-      const scoreB = Number(b.virality_score ?? 0);
-      return scoreB - scoreA;
-    });
-    return sorted.slice(0, k);
-  }, [clips, topKFilter, customKInput]);
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
   const [activeCardTabs, setActiveCardTabs] = useState<Record<string, "transcript" | "viral">>({});
   const [likedClips, setLikedClips] = useState<Record<string, boolean>>({});
@@ -502,7 +465,7 @@ export const PersonalShortsStudio: React.FC = () => {
         const data = await res.json();
         setCurrentChannel(data.channel);
       }
-    } catch {}
+    } catch { }
   };
 
   const fetchChannelVideos = async () => {
@@ -514,7 +477,7 @@ export const PersonalShortsStudio: React.FC = () => {
           setRecentVideos(data.videos);
         }
       }
-    } catch {}
+    } catch { }
   };
 
   const fetchBackgrounds = async () => {
@@ -557,126 +520,6 @@ export const PersonalShortsStudio: React.FC = () => {
       }
     } catch (e: any) {
       alert(`Background upload failed: ${e.message}`);
-    }
-  };
-
-  // Progressive 1-Hour Stream Batching Controller (Automated Full Coverage)
-  const handlePauseProgressive = () => {
-    progressivePauseRef.current = true;
-    setProgressiveState((prev) => ({
-      ...prev,
-      isPaused: true,
-      statusMessage: "Progressive scan paused",
-    }));
-  };
-
-  const handleResumeProgressive = () => {
-    progressivePauseRef.current = false;
-    setProgressiveState((prev) => ({ ...prev, isPaused: false }));
-    if (!progressiveRunningRef.current && currentVideo?.video_id && progressivePayloadRef.current) {
-      runProgressiveBatches(
-        currentVideo.video_id,
-        progressiveState.currentBatch,
-        progressiveState.totalBatches,
-        progressivePayloadRef.current
-      );
-    }
-  };
-
-  const runProgressiveBatches = async (
-    videoId: string,
-    startBatch: number,
-    totalBatches: number,
-    basePayload: any
-  ) => {
-    if (progressiveRunningRef.current) return;
-    progressiveRunningRef.current = true;
-    progressivePauseRef.current = false;
-    progressivePayloadRef.current = basePayload;
-
-    try {
-      for (let b = startBatch; b < totalBatches; b++) {
-        if (progressivePauseRef.current) {
-          break;
-        }
-
-        setProgressiveState({
-          isActive: true,
-          isPaused: false,
-          currentBatch: b,
-          totalBatches,
-          statusMessage: `Analyzing Hour ${b + 1} of ${totalBatches} in background...`,
-        });
-
-        try {
-          const res = await fetch("http://localhost:8000/api/v1/shorts/progressive-batch", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...basePayload,
-              video_id: videoId,
-              batch_index: b,
-              batch_duration_sec: 3600.0,
-            }),
-          });
-
-          if (!res.ok) {
-            console.warn(`Progressive batch ${b} failed: HTTP ${res.status}`);
-            continue;
-          }
-
-          const batchData = await res.json();
-          if (Array.isArray(batchData.new_clips) && batchData.new_clips.length > 0) {
-            const formattedNewClips = batchData.new_clips.map((c: any) => ({
-              ...c,
-              layout_mode: basePayload.layout_mode,
-              card_type: basePayload.card_type,
-              background_id: basePayload.background_id,
-              video_scale_percent: basePayload.video_scale_percent,
-              subtitle_preset: basePayload.subtitle_preset,
-              custom_font_name: basePayload.custom_font_name,
-              custom_active_color: basePayload.custom_active_color,
-              custom_text_color: basePayload.custom_primary_color,
-              custom_animation: basePayload.custom_animation,
-              custom_all_caps: basePayload.custom_all_caps,
-              custom_outline_width: basePayload.custom_outline_width,
-              enable_opening_hook: basePayload.auto_hook,
-              card_vertical_position: basePayload.card_vertical_position,
-              card_width_percent: basePayload.card_width_percent,
-              subtitle_vertical_position: basePayload.subtitle_vertical_position,
-              tts_voice: basePayload.tts_voice,
-              key_hooks: c.key_hooks || ["Bold contrarian claim", "Relatable pain point"],
-              social_author: basePayload.social_author,
-              social_handle: basePayload.social_handle,
-              social_badge: upfrontCardBadge,
-              social_text: basePayload.social_text || (c.opening_hook || c.visual_headline || c.title),
-            }));
-
-            setClips((prev) => {
-              const existingIds = new Set(prev.map((item) => item.clip_id));
-              const fresh = formattedNewClips.filter((item: any) => !existingIds.has(item.clip_id));
-              const updated = [...prev, ...fresh];
-              persistClipsState(updated);
-              return updated;
-            });
-          }
-
-          if (batchData.is_last_batch) {
-            break;
-          }
-        } catch (err) {
-          console.error(`Error in progressive batch ${b}:`, err);
-        }
-      }
-    } finally {
-      progressiveRunningRef.current = false;
-      setProgressiveState((prev) => ({
-        ...prev,
-        isActive: false,
-        statusMessage: progressivePauseRef.current
-          ? "Progressive scan paused"
-          : `Full scan completed across ${totalBatches} hours`,
-      }));
     }
   };
 
@@ -828,38 +671,10 @@ export const PersonalShortsStudio: React.FC = () => {
         social_text: hasRealCustomCardText
           ? visualStyleConfig.customCardText
           : (visualStyleConfig.cardTextMode === "title"
-              ? (c.visual_headline || c.title || c.opening_hook)
-              : (c.opening_hook || c.visual_headline || c.title)),
+            ? (c.visual_headline || c.title || c.opening_hook)
+            : (c.opening_hook || c.visual_headline || c.title)),
       }));
       persistClipsState(discovered);
-
-      // Progressive 1-Hour Stream Batching for Long Videos (> 1 hour)
-      const totalBatches = discData.total_batches || videoData.total_batches || 1;
-      if (totalBatches > 1) {
-        runProgressiveBatches(videoData.video_id, 1, totalBatches, {
-          duration_mode: durationModeParam,
-          layout_mode: resolvedLayoutMode,
-          card_type: resolvedCardType,
-          background_id: (visualStyleConfig.backgroundPresetId === "minecraft" || ["floating", "card", "card_frame", "blurred", "blurred_bg"].includes(visualStyleConfig.layoutPresetId)) ? "minecraft_parkour" : selectedBgId,
-          video_scale_percent: visualStyleConfig.layoutPresetId === "split_60_40" ? 60 : splitRatio,
-          auto_hook: visualStyleConfig.enableVoiceHook || autoHook,
-          social_author: resolvedCardType === "none" ? undefined : (visualStyleConfig.customCardAuthor || "Peak Heist Clips"),
-          social_handle: resolvedCardType === "none" ? undefined : (visualStyleConfig.customCardHandle || "@peakheistclips"),
-          social_badge: "CA$ 14.99",
-          social_text: hasRealCustomCardText ? visualStyleConfig.customCardText : undefined,
-          card_vertical_position: visualStyleConfig.cardVerticalPosition,
-          card_width_percent: visualStyleConfig.cardWidthPercent,
-          subtitle_vertical_position: visualStyleConfig.subtitleVerticalPosition,
-          subtitle_preset: visualStyleConfig.captionPresetId,
-          custom_font_name: visualStyleConfig.customFontName || "Arial Black",
-          custom_active_color: visualStyleConfig.customActiveColor || "#FFE600",
-          custom_primary_color: visualStyleConfig.customTextColor || "#FFFFFF",
-          custom_animation: visualStyleConfig.customAnimation || "word_pop",
-          custom_all_caps: visualStyleConfig.customAllCaps !== false,
-          custom_outline_width: visualStyleConfig.customOutlineWidth || 5.0,
-          tts_voice: visualStyleConfig.ttsVoice || upfrontVoice,
-        });
-      }
     } catch (err: any) {
       alert(`Error: ${err.message}`);
     } finally {
@@ -928,17 +743,17 @@ export const PersonalShortsStudio: React.FC = () => {
         const nextList = prev.map((c) =>
           c.clip_id === clip.clip_id
             ? {
-                ...c,
-                is_rendering: false,
-                rendered_video_url: finalDownloadUrl,
-                preview_url: finalPreviewUrl,
-                qa_result: data.qa_result,
-                title: data.title || c.title,
-                title_alternatives: data.title_alternatives || c.title_alternatives,
-                description: data.description || c.description,
-                hashtags: data.hashtags || c.hashtags,
-                tags: data.tags || c.tags,
-              }
+              ...c,
+              is_rendering: false,
+              rendered_video_url: finalDownloadUrl,
+              preview_url: finalPreviewUrl,
+              qa_result: data.qa_result,
+              title: data.title || c.title,
+              title_alternatives: data.title_alternatives || c.title_alternatives,
+              description: data.description || c.description,
+              hashtags: data.hashtags || c.hashtags,
+              tags: data.tags || c.tags,
+            }
             : c
         );
         persistClipsState(nextList);
@@ -1055,7 +870,7 @@ export const PersonalShortsStudio: React.FC = () => {
     }
   };
 
-    // Feature 4: Batch Render All Clips
+  // Feature 4: Batch Render All Clips
   const handleBatchRenderAll = async () => {
     if (clips.length === 0) return;
     setIsBatchRendering(true);
@@ -1090,9 +905,8 @@ export const PersonalShortsStudio: React.FC = () => {
       {/* LEFT SIDEBAR (Scalereach / Motion Hybrid) */}
       {/* ------------------------------------------------------------- */}
       <aside
-        className={`${
-          sidebarCollapsed ? "w-16" : "w-64"
-        } h-full bg-[var(--color-surface)] border-r border-[var(--color-border)] flex flex-col justify-between transition-all duration-200 z-20 shrink-0 select-none shadow-xs`}
+        className={`${sidebarCollapsed ? "w-16" : "w-64"
+          } h-full bg-[var(--color-surface)] border-r border-[var(--color-border)] flex flex-col justify-between transition-all duration-200 z-20 shrink-0 select-none shadow-xs`}
       >
         <div>
           {/* Workspace Header: Architectural Neo-Brutalist */}
@@ -1127,11 +941,10 @@ export const PersonalShortsStudio: React.FC = () => {
           <nav className="p-3 flex flex-col gap-2 text-xs font-normal">
             <button
               onClick={() => setActiveMainView("dashboard")}
-              className={`flex items-center gap-3 px-3 py-2 border-2 border-primary uppercase font-mono text-xs tracking-wide transition-all ${
-                activeMainView === "dashboard"
-                  ? "bg-primary text-on-primary shadow-[3px_3px_0px_#111111] translate-x-[-1px] font-bold"
-                  : "bg-surface-container-lowest text-on-surface hover:bg-surface-container shadow-[2px_2px_0px_#111111]"
-              }`}
+              className={`flex items-center gap-3 px-3 py-2 border-2 border-primary uppercase font-mono text-xs tracking-wide transition-all ${activeMainView === "dashboard"
+                ? "bg-primary text-on-primary shadow-[3px_3px_0px_#111111] translate-x-[-1px] font-bold"
+                : "bg-surface-container-lowest text-on-surface hover:bg-surface-container shadow-[2px_2px_0px_#111111]"
+                }`}
             >
               <Home className="w-4 h-4" />
               {!sidebarCollapsed && <span>Home / Dashboard</span>}
@@ -1139,11 +952,10 @@ export const PersonalShortsStudio: React.FC = () => {
 
             <button
               onClick={() => setActiveMainView("studio")}
-              className={`flex items-center gap-3 px-3 py-2 border-2 border-primary uppercase font-mono text-xs tracking-wide transition-all ${
-                activeMainView === "studio"
-                  ? "bg-primary text-on-primary shadow-[3px_3px_0px_#111111] translate-x-[-1px] font-bold"
-                  : "bg-surface-container-lowest text-on-surface hover:bg-surface-container shadow-[2px_2px_0px_#111111]"
-              }`}
+              className={`flex items-center gap-3 px-3 py-2 border-2 border-primary uppercase font-mono text-xs tracking-wide transition-all ${activeMainView === "studio"
+                ? "bg-primary text-on-primary shadow-[3px_3px_0px_#111111] translate-x-[-1px] font-bold"
+                : "bg-surface-container-lowest text-on-surface hover:bg-surface-container shadow-[2px_2px_0px_#111111]"
+                }`}
             >
               <Video className="w-4 h-4" />
               {!sidebarCollapsed && <span>Video Studio</span>}
@@ -1151,11 +963,10 @@ export const PersonalShortsStudio: React.FC = () => {
 
             <button
               onClick={() => setActiveMainView("scheduler")}
-              className={`flex items-center gap-3 px-3 py-2 border-2 border-primary uppercase font-mono text-xs tracking-wide transition-all ${
-                activeMainView === "scheduler"
-                  ? "bg-primary text-on-primary shadow-[3px_3px_0px_#111111] translate-x-[-1px] font-bold"
-                  : "bg-surface-container-lowest text-on-surface hover:bg-surface-container shadow-[2px_2px_0px_#111111]"
-              }`}
+              className={`flex items-center gap-3 px-3 py-2 border-2 border-primary uppercase font-mono text-xs tracking-wide transition-all ${activeMainView === "scheduler"
+                ? "bg-primary text-on-primary shadow-[3px_3px_0px_#111111] translate-x-[-1px] font-bold"
+                : "bg-surface-container-lowest text-on-surface hover:bg-surface-container shadow-[2px_2px_0px_#111111]"
+                }`}
             >
               <Calendar className="w-4 h-4" />
               {!sidebarCollapsed && <span>Social Scheduler</span>}
@@ -1298,8 +1109,8 @@ export const PersonalShortsStudio: React.FC = () => {
                   clipType === "summary"
                     ? "Fast Summary"
                     : clipType === "action"
-                    ? "Action Highlights"
-                    : "Viral Clips"
+                      ? "Action Highlights"
+                      : "Viral Clips"
                 );
               }
               setActiveMainView("studio");
@@ -1468,11 +1279,10 @@ export const PersonalShortsStudio: React.FC = () => {
                       key={pill}
                       type="button"
                       onClick={() => setClipDurationPill(pill)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${
-                        clipDurationPill === pill
-                          ? "bg-[var(--color-emphasis)] text-white shadow-xs"
-                          : "text-[var(--color-emphasis)]/70 hover:text-[var(--color-emphasis)]"
-                      }`}
+                      className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all cursor-pointer ${clipDurationPill === pill
+                        ? "bg-[var(--color-emphasis)] text-white shadow-xs"
+                        : "text-[var(--color-emphasis)]/70 hover:text-[var(--color-emphasis)]"
+                        }`}
                     >
                       {pill}
                     </button>
@@ -1583,134 +1393,15 @@ export const PersonalShortsStudio: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Progressive 1-Hour Stream Coverage Bar */}
-                  {progressiveState.totalBatches > 1 && (
-                    <div className="p-3.5 rounded-lg border-2 border-primary bg-surface-container flex flex-col gap-2.5 shadow-[3px_3px_0px_#111111]">
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div
-                            className={`w-3 h-3 rounded-full border border-primary ${
-                              progressiveState.isActive
-                                ? "bg-amber-400 animate-pulse"
-                                : progressiveState.isPaused
-                                ? "bg-zinc-400"
-                                : "bg-emerald-400"
-                            }`}
-                          />
-                          <span className="font-mono font-bold text-xs text-primary uppercase tracking-wider">
-                            Progressive 1-Hour Stream Coverage ({progressiveState.currentBatch + 1} / {progressiveState.totalBatches} Hours)
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {progressiveState.isActive ? (
-                            <button
-                              onClick={handlePauseProgressive}
-                              className="px-2.5 py-1 bg-surface-container-lowest border border-primary text-[11px] font-mono font-bold text-primary hover:bg-amber-100 flex items-center gap-1 shadow-[1px_1px_0px_#111111] cursor-pointer"
-                            >
-                              <Pause className="w-3 h-3" /> Pause Auto-Scan
-                            </button>
-                          ) : (
-                            <button
-                              onClick={handleResumeProgressive}
-                              className="px-2.5 py-1 bg-[#d5eb45] border border-primary text-[11px] font-mono font-bold text-primary hover:bg-[#c4da3f] flex items-center gap-1 shadow-[1px_1px_0px_#111111] cursor-pointer"
-                            >
-                              <Play className="w-3 h-3" /> Resume Background Scan
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="w-full bg-surface-container-lowest h-2.5 border border-primary rounded-full overflow-hidden">
-                        <div
-                          className="bg-[#d5eb45] h-full transition-all duration-500 ease-out"
-                          style={{
-                            width: `${Math.min(
-                              100,
-                              Math.round(((progressiveState.currentBatch + 1) / progressiveState.totalBatches) * 100)
-                            )}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] font-mono text-secondary">
-                        <span>{progressiveState.statusMessage || `Hour ${progressiveState.currentBatch + 1} of ${progressiveState.totalBatches} processed`}</span>
-                        <span className="font-bold text-primary">{clips.length} total Shorts extracted so far</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Top-K Virality Filter Bar */}
-                  {clips.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border-2 border-primary bg-surface-container shadow-[2px_2px_0px_#111111]">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-primary">
-                          <Flame className="w-4 h-4 text-amber-500 fill-amber-500" />
-                          <span>VIRALITY FILTER:</span>
-                        </div>
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <button
-                            onClick={() => setTopKFilter("all")}
-                            className={`px-2.5 py-1 text-xs font-mono font-bold border border-primary transition-all cursor-pointer ${
-                              topKFilter === "all"
-                                ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
-                                : "bg-surface-container-lowest text-secondary hover:bg-surface-container-high"
-                            }`}
-                          >
-                            All ({clips.length})
-                          </button>
-                          {[3, 5, 8, 10, 20].map((k) => (
-                            <button
-                              key={k}
-                              onClick={() => setTopKFilter(k)}
-                              className={`px-2.5 py-1 text-xs font-mono font-bold border border-primary transition-all cursor-pointer ${
-                                topKFilter === k
-                                  ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
-                                  : "bg-surface-container-lowest text-secondary hover:bg-surface-container-high"
-                              }`}
-                            >
-                              Top {k}
-                            </button>
-                          ))}
-                          <div className="flex items-center gap-1.5 ml-1 pl-2 border-l border-primary/30">
-                            <span className="text-[11px] font-mono text-secondary">Custom:</span>
-                            <input
-                              type="number"
-                              min="1"
-                              max={Math.max(1, clips.length)}
-                              value={customKInput}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setCustomKInput(val);
-                                const num = parseInt(val, 10);
-                                if (!isNaN(num) && num > 0) {
-                                  setTopKFilter(num);
-                                }
-                              }}
-                              className="w-14 px-1.5 py-0.5 text-xs font-mono font-bold text-center border border-primary bg-surface-container-lowest focus:outline-none focus:ring-1 focus:ring-primary"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 font-mono text-[11px] text-secondary">
-                        {topKFilter !== "all" ? (
-                          <span className="px-2 py-0.5 bg-amber-200 border border-primary text-primary font-bold shadow-[1px_1px_0px_#111111]">
-                            Showing Top {displayedClips.length} of {clips.length} Shorts by Virality Score
-                          </span>
-                        ) : (
-                          <span>Showing all {clips.length} Shorts</span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
                   {/* Batch Selection Transparency Banner (Part A) */}
                   {clips.length > 0 && (
                     <div className="p-3.5 rounded-lg border-2 border-primary bg-surface-container flex flex-wrap items-center justify-between gap-3 text-xs shadow-[3px_3px_0px_#111111]">
                       <div className="flex items-center gap-3">
                         <span
-                          className={`px-2.5 py-1 border border-primary font-mono font-bold text-[10px] uppercase tracking-wider ${
-                            clips[0]?.is_fallback
-                              ? "bg-amber-300 text-primary"
-                              : "bg-[#d5eb45] text-primary"
-                          }`}
+                          className={`px-2.5 py-1 border border-primary font-mono font-bold text-[10px] uppercase tracking-wider ${clips[0]?.is_fallback
+                            ? "bg-amber-300 text-primary"
+                            : "bg-[#d5eb45] text-primary"
+                            }`}
                         >
                           {clips[0]?.is_fallback ? "TOP-5 FALLBACK" : "QUALIFIED (>60)"}
                         </span>
@@ -1735,7 +1426,7 @@ export const PersonalShortsStudio: React.FC = () => {
 
                 {/* Clip Cards List */}
                 <div className={viewMode === "grid" ? "grid grid-cols-1 md:grid-cols-2 gap-6" : "flex flex-col gap-6"}>
-                  {displayedClips.map((clip) => {
+                  {clips.map((clip) => {
                     const cardTab = activeCardTabs[clip.clip_id] || "transcript";
                     const isLiked = likedClips[clip.clip_id] || false;
 
@@ -1751,11 +1442,10 @@ export const PersonalShortsStudio: React.FC = () => {
                               {clip.candidate_rank ? `RANK #${String(clip.candidate_rank).padStart(2, "0")}` : (clip.index === 1 ? "RANK #01 • TOP CANDIDATE" : `RANK #${String(clip.index).padStart(2, "0")}`)}
                             </span>
                             <span
-                              className={`px-2 py-0.5 border border-primary font-mono text-[10px] font-bold uppercase tracking-wider shadow-[1px_1px_0px_#111111] ${
-                                clip.is_fallback
-                                  ? "bg-amber-300 text-primary"
-                                  : "bg-emerald-300 text-primary"
-                              }`}
+                              className={`px-2 py-0.5 border border-primary font-mono text-[10px] font-bold uppercase tracking-wider shadow-[1px_1px_0px_#111111] ${clip.is_fallback
+                                ? "bg-amber-300 text-primary"
+                                : "bg-emerald-300 text-primary"
+                                }`}
                             >
                               {clip.is_fallback ? "TOP-5 FALLBACK" : "QUALIFIED (>60)"}
                             </span>
@@ -1830,11 +1520,10 @@ export const PersonalShortsStudio: React.FC = () => {
                                   onClick={() =>
                                     setActiveCardTabs((prev) => ({ ...prev, [clip.clip_id]: "transcript" }))
                                   }
-                                  className={`px-3 py-1.5 border-2 border-primary font-mono text-xs uppercase font-bold transition-all ${
-                                    cardTab === "transcript"
-                                      ? "bg-primary text-on-primary shadow-[2px_2px_0px_#111111]"
-                                      : "bg-surface-container-lowest text-on-surface hover:bg-surface-container"
-                                  }`}
+                                  className={`px-3 py-1.5 border-2 border-primary font-mono text-xs uppercase font-bold transition-all ${cardTab === "transcript"
+                                    ? "bg-primary text-on-primary shadow-[2px_2px_0px_#111111]"
+                                    : "bg-surface-container-lowest text-on-surface hover:bg-surface-container"
+                                    }`}
                                 >
                                   <FileText className="w-3.5 h-3.5 inline mr-1" />
                                   <span>Transcript</span>
@@ -1843,11 +1532,10 @@ export const PersonalShortsStudio: React.FC = () => {
                                   onClick={() =>
                                     setActiveCardTabs((prev) => ({ ...prev, [clip.clip_id]: "viral" }))
                                   }
-                                  className={`px-3 py-1.5 border-2 border-primary font-mono text-xs uppercase font-bold transition-all ${
-                                    cardTab === "viral"
-                                      ? "bg-primary text-on-primary shadow-[2px_2px_0px_#111111]"
-                                      : "bg-surface-container-lowest text-on-surface hover:bg-surface-container"
-                                  }`}
+                                  className={`px-3 py-1.5 border-2 border-primary font-mono text-xs uppercase font-bold transition-all ${cardTab === "viral"
+                                    ? "bg-primary text-on-primary shadow-[2px_2px_0px_#111111]"
+                                    : "bg-surface-container-lowest text-on-surface hover:bg-surface-container"
+                                    }`}
                                 >
                                   <Sparkles className="w-3.5 h-3.5 inline mr-1 text-[#d5eb45]" />
                                   <span>Virality Breakdown</span>
@@ -1993,9 +1681,8 @@ export const PersonalShortsStudio: React.FC = () => {
                               <div className="flex items-center gap-1">
                                 <button
                                   onClick={() => setLikedClips((prev) => ({ ...prev, [clip.clip_id]: !isLiked }))}
-                                  className={`p-1.5 border border-primary bg-surface-container-lowest hover:bg-surface-container transition-colors ${
-                                    isLiked ? "text-red-600 fill-red-600" : "text-outline"
-                                  }`}
+                                  className={`p-1.5 border border-primary bg-surface-container-lowest hover:bg-surface-container transition-colors ${isLiked ? "text-red-600 fill-red-600" : "text-outline"
+                                    }`}
                                   title="Like clip"
                                 >
                                   <Heart className={`w-4 h-4 ${isLiked ? "fill-red-600" : ""}`} />
@@ -2062,22 +1749,20 @@ export const PersonalShortsStudio: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setModalViewTab("canvas")}
-                    className={`px-3 py-1.5 font-mono text-xs font-bold uppercase transition-colors cursor-pointer ${
-                      modalViewTab === "canvas"
-                        ? "bg-[#d5eb45] text-primary"
-                        : "bg-surface-container-lowest text-primary hover:bg-surface-container"
-                    }`}
+                    className={`px-3 py-1.5 font-mono text-xs font-bold uppercase transition-colors cursor-pointer ${modalViewTab === "canvas"
+                      ? "bg-[#d5eb45] text-primary"
+                      : "bg-surface-container-lowest text-primary hover:bg-surface-container"
+                      }`}
                   >
                     1. Canvas &amp; Drag
                   </button>
                   <button
                     type="button"
                     onClick={() => setModalViewTab("preview")}
-                    className={`px-3 py-1.5 font-mono text-xs font-bold uppercase transition-colors cursor-pointer flex items-center gap-1.5 border-l-2 border-primary ${
-                      modalViewTab === "preview"
-                        ? "bg-[#d5eb45] text-primary"
-                        : "bg-surface-container-lowest text-primary hover:bg-surface-container"
-                    }`}
+                    className={`px-3 py-1.5 font-mono text-xs font-bold uppercase transition-colors cursor-pointer flex items-center gap-1.5 border-l-2 border-primary ${modalViewTab === "preview"
+                      ? "bg-[#d5eb45] text-primary"
+                      : "bg-surface-container-lowest text-primary hover:bg-surface-container"
+                      }`}
                   >
                     <span>2. Compiled MP4</span>
                     {editingClip.rendered_video_url && (
@@ -2185,11 +1870,11 @@ export const PersonalShortsStudio: React.FC = () => {
                             {/* Card Drag Handle Bar */}
                             <div
                               onPointerDown={(e) => {
-                                try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                                try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { }
                                 setIsDraggingCard(true);
                               }}
                               onPointerUp={(e) => {
-                                try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                                try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch { }
                                 setIsDraggingCard(false);
                               }}
                               className="flex items-center justify-between px-2 py-0.5 bg-[#d5eb45] text-primary border border-primary font-mono text-[9px] font-black cursor-grab active:cursor-grabbing mb-1 shadow-[1px_1px_0px_#111111]"
@@ -2301,11 +1986,11 @@ export const PersonalShortsStudio: React.FC = () => {
                           {/* Subtitle Drag Handle Bar */}
                           <div
                             onPointerDown={(e) => {
-                              try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                              try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { }
                               setIsDraggingSubtitle(true);
                             }}
                             onPointerUp={(e) => {
-                              try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                              try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch { }
                               setIsDraggingSubtitle(false);
                             }}
                             className="flex items-center justify-between px-2 py-0.5 bg-[#00E297] text-black border border-black font-mono text-[9px] font-black cursor-grab active:cursor-grabbing mb-1 shadow-[1px_1px_0px_#111111]"
@@ -2346,13 +2031,12 @@ export const PersonalShortsStudio: React.FC = () => {
                                     ? `0 0 12px ${assToHexColor(editingClip.custom_active_color) || "#FFE600"}`
                                     : undefined,
                                 }}
-                                className={`font-headline text-base sm:text-lg font-black px-1.5 rounded-sm transform scale-110 ${
-                                  editingClip.custom_animation === "glow_pulse"
-                                    ? "animate-pulse"
-                                    : (editingClip.custom_animation === "word_pop" || !editingClip.custom_animation)
+                                className={`font-headline text-base sm:text-lg font-black px-1.5 rounded-sm transform scale-110 ${editingClip.custom_animation === "glow_pulse"
+                                  ? "animate-pulse"
+                                  : (editingClip.custom_animation === "word_pop" || !editingClip.custom_animation)
                                     ? "animate-bounce"
                                     : ""
-                                }`}
+                                  }`}
                               >
                                 VIRAL
                               </span>
@@ -2431,33 +2115,30 @@ export const PersonalShortsStudio: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setEditingClip({ ...editingClip, card_vertical_position: 16 })}
-                            className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${
-                              (editingClip.card_vertical_position ?? 18) <= 20
-                                ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
-                                : "bg-surface-container hover:bg-surface-container-highest"
-                            }`}
+                            className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${(editingClip.card_vertical_position ?? 18) <= 20
+                              ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
+                              : "bg-surface-container hover:bg-surface-container-highest"
+                              }`}
                           >
                             Top (16%)
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditingClip({ ...editingClip, card_vertical_position: 28 })}
-                            className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${
-                              (editingClip.card_vertical_position ?? 18) > 20 && (editingClip.card_vertical_position ?? 18) <= 38
-                                ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
-                                : "bg-surface-container hover:bg-surface-container-highest"
-                            }`}
+                            className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${(editingClip.card_vertical_position ?? 18) > 20 && (editingClip.card_vertical_position ?? 18) <= 38
+                              ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
+                              : "bg-surface-container hover:bg-surface-container-highest"
+                              }`}
                           >
                             Upper (28%)
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditingClip({ ...editingClip, card_vertical_position: 46 })}
-                            className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${
-                              (editingClip.card_vertical_position ?? 18) > 38
-                                ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
-                                : "bg-surface-container hover:bg-surface-container-highest"
-                            }`}
+                            className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${(editingClip.card_vertical_position ?? 18) > 38
+                              ? "bg-[#d5eb45] text-primary shadow-[1px_1px_0px_#111111]"
+                              : "bg-surface-container hover:bg-surface-container-highest"
+                              }`}
                           >
                             Center (46%)
                           </button>
@@ -2477,33 +2158,30 @@ export const PersonalShortsStudio: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setEditingClip({ ...editingClip, subtitle_vertical_position: 55 })}
-                          className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${
-                            (editingClip.subtitle_vertical_position ?? 74) <= 62
-                              ? "bg-[#00E297] text-black shadow-[1px_1px_0px_#111111]"
-                              : "bg-surface-container hover:bg-surface-container-highest"
-                          }`}
+                          className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${(editingClip.subtitle_vertical_position ?? 74) <= 62
+                            ? "bg-[#00E297] text-black shadow-[1px_1px_0px_#111111]"
+                            : "bg-surface-container hover:bg-surface-container-highest"
+                            }`}
                         >
                           Upper (55%)
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingClip({ ...editingClip, subtitle_vertical_position: 74 })}
-                          className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${
-                            (editingClip.subtitle_vertical_position ?? 74) > 62 && (editingClip.subtitle_vertical_position ?? 74) <= 78
-                              ? "bg-[#00E297] text-black shadow-[1px_1px_0px_#111111]"
-                              : "bg-surface-container hover:bg-surface-container-highest"
-                          }`}
+                          className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${(editingClip.subtitle_vertical_position ?? 74) > 62 && (editingClip.subtitle_vertical_position ?? 74) <= 78
+                            ? "bg-[#00E297] text-black shadow-[1px_1px_0px_#111111]"
+                            : "bg-surface-container hover:bg-surface-container-highest"
+                            }`}
                         >
                           Lower Third (74%)
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingClip({ ...editingClip, subtitle_vertical_position: 82 })}
-                          className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${
-                            (editingClip.subtitle_vertical_position ?? 74) > 78
-                              ? "bg-[#00E297] text-black shadow-[1px_1px_0px_#111111]"
-                              : "bg-surface-container hover:bg-surface-container-highest"
-                          }`}
+                          className={`py-0.5 border border-primary font-mono text-[8px] font-bold uppercase transition-all cursor-pointer ${(editingClip.subtitle_vertical_position ?? 74) > 78
+                            ? "bg-[#00E297] text-black shadow-[1px_1px_0px_#111111]"
+                            : "bg-surface-container hover:bg-surface-container-highest"
+                            }`}
                         >
                           Bottom Safe (82%)
                         </button>
@@ -2557,11 +2235,10 @@ export const PersonalShortsStudio: React.FC = () => {
                         social_author: "r/peakheistclips",
                         social_handle: "u/peakheistclips",
                       })}
-                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${
-                        editingClip.card_type === "reddit_card"
-                          ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
-                          : "bg-surface-container hover:bg-surface-container-highest"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${editingClip.card_type === "reddit_card"
+                        ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
+                        : "bg-surface-container hover:bg-surface-container-highest"
+                        }`}
                     >
                       <img src="/logos/reddit_logo.png" alt="Reddit" className="w-5 h-5 rounded-full object-cover" />
                       <span className="font-mono text-[10px]">Reddit</span>
@@ -2576,11 +2253,10 @@ export const PersonalShortsStudio: React.FC = () => {
                         social_author: "Peak Heist Clips",
                         social_handle: "@peakheistclips",
                       })}
-                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${
-                        editingClip.card_type === "tweet_card" || editingClip.card_type === "twitter_card"
-                          ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
-                          : "bg-surface-container hover:bg-surface-container-highest"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${editingClip.card_type === "tweet_card" || editingClip.card_type === "twitter_card"
+                        ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
+                        : "bg-surface-container hover:bg-surface-container-highest"
+                        }`}
                     >
                       <img src="/logos/twitter_verified.png" alt="Twitter" className="w-4 h-4 object-contain" />
                       <span className="font-mono text-[10px]">X / Twitter</span>
@@ -2594,11 +2270,10 @@ export const PersonalShortsStudio: React.FC = () => {
                         card_type: "instagram_card",
                         social_handle: "@peakheistclips",
                       })}
-                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${
-                        editingClip.card_type === "instagram_card"
-                          ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
-                          : "bg-surface-container hover:bg-surface-container-highest"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${editingClip.card_type === "instagram_card"
+                        ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
+                        : "bg-surface-container hover:bg-surface-container-highest"
+                        }`}
                     >
                       <img src="/logos/instagram_logo.png" alt="Instagram" className="w-5 h-5 rounded-xs object-cover" />
                       <span className="font-mono text-[10px]">Instagram</span>
@@ -2612,11 +2287,10 @@ export const PersonalShortsStudio: React.FC = () => {
                         card_type: "youtube_comment",
                         social_badge: "CA$ 14.99 SUPERCHAT",
                       })}
-                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${
-                        editingClip.card_type === "youtube_comment" || editingClip.card_type === "split_screen_comment"
-                          ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
-                          : "bg-surface-container hover:bg-surface-container-highest"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${editingClip.card_type === "youtube_comment" || editingClip.card_type === "split_screen_comment"
+                        ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
+                        : "bg-surface-container hover:bg-surface-container-highest"
+                        }`}
                     >
                       <img src="/logos/youtube_logo.png" alt="YouTube" className="w-5 h-5 object-contain" />
                       <span className="font-mono text-[10px]">YouTube</span>
@@ -2629,11 +2303,10 @@ export const PersonalShortsStudio: React.FC = () => {
                         ...editingClip,
                         card_type: "none",
                       })}
-                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${
-                        editingClip.card_type === "none" || !editingClip.card_type
-                          ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
-                          : "bg-surface-container hover:bg-surface-container-highest"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all flex flex-col items-center gap-1 text-center cursor-pointer ${editingClip.card_type === "none" || !editingClip.card_type
+                        ? "bg-surface-container-lowest shadow-[2px_2px_0px_#111111] border-black font-bold"
+                        : "bg-surface-container hover:bg-surface-container-highest"
+                        }`}
                     >
                       <span className="w-5 h-5 rounded-full border border-neutral-400 flex items-center justify-center font-mono text-[10px]">∅</span>
                       <span className="font-mono text-[10px]">Pure Video</span>
@@ -2654,21 +2327,20 @@ export const PersonalShortsStudio: React.FC = () => {
                       {editingClip.layout_mode === "split_screen" || editingClip.layout_mode === "split_50_50"
                         ? "50:50 Gameplay"
                         : editingClip.layout_mode === "floating" || editingClip.layout_mode === "card"
-                        ? "Floating (Minecraft BG)"
-                        : editingClip.layout_mode === "fit_ambient_blur"
-                        ? "Ambient Blur"
-                        : "Full 9:16"}
+                          ? "Floating (Minecraft BG)"
+                          : editingClip.layout_mode === "fit_ambient_blur"
+                            ? "Ambient Blur"
+                            : "Full 9:16"}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingClip({ ...editingClip, layout_mode: "split_screen" })}
-                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${
-                        editingClip.layout_mode === "split_screen" || editingClip.layout_mode === "split_50_50"
-                          ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
-                          : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${editingClip.layout_mode === "split_screen" || editingClip.layout_mode === "split_50_50"
+                        ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
+                        : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
+                        }`}
                     >
                       <div className="font-bold font-mono text-[10px]">50:50 Split</div>
                       <div className="text-[9px] text-outline">Gameplay B-Roll</div>
@@ -2676,11 +2348,10 @@ export const PersonalShortsStudio: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setEditingClip({ ...editingClip, layout_mode: "full_9_16" })}
-                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${
-                        editingClip.layout_mode === "full_9_16"
-                          ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
-                          : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${editingClip.layout_mode === "full_9_16"
+                        ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
+                        : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
+                        }`}
                     >
                       <div className="font-bold font-mono text-[10px]">Full 9:16</div>
                       <div className="text-[9px] text-outline">Speaker Crop</div>
@@ -2688,11 +2359,10 @@ export const PersonalShortsStudio: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setEditingClip({ ...editingClip, layout_mode: "floating", background_id: "minecraft_parkour" })}
-                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${
-                        editingClip.layout_mode === "floating" || editingClip.layout_mode === "card"
-                          ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
-                          : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${editingClip.layout_mode === "floating" || editingClip.layout_mode === "card"
+                        ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
+                        : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
+                        }`}
                     >
                       <div className="font-bold font-mono text-[10px]">Floating Card</div>
                       <div className="text-[9px] text-outline">Minecraft Blurred</div>
@@ -2700,11 +2370,10 @@ export const PersonalShortsStudio: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setEditingClip({ ...editingClip, layout_mode: "fit_ambient_blur" })}
-                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${
-                        editingClip.layout_mode === "fit_ambient_blur" || editingClip.layout_mode === "blurred_bg"
-                          ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
-                          : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
-                      }`}
+                      className={`p-2 border-2 border-primary transition-all text-center cursor-pointer ${editingClip.layout_mode === "fit_ambient_blur" || editingClip.layout_mode === "blurred_bg"
+                        ? "bg-[#d5eb45] text-primary font-bold shadow-[2px_2px_0px_#111111]"
+                        : "bg-surface-container hover:bg-surface-container-highest font-mono text-[10px]"
+                        }`}
                     >
                       <div className="font-bold font-mono text-[10px]">Ambient Blur</div>
                       <div className="text-[9px] text-outline">Soft Mirror</div>
@@ -2846,9 +2515,8 @@ export const PersonalShortsStudio: React.FC = () => {
                               type="button"
                               title={c.name}
                               onClick={() => setEditingClip({ ...editingClip, custom_active_color: c.hex })}
-                              className={`w-6 h-6 border-2 border-black transition-all cursor-pointer ${
-                                isSel ? "ring-2 ring-primary scale-110 shadow-xs" : "hover:scale-105"
-                              }`}
+                              className={`w-6 h-6 border-2 border-black transition-all cursor-pointer ${isSel ? "ring-2 ring-primary scale-110 shadow-xs" : "hover:scale-105"
+                                }`}
                               style={{ backgroundColor: c.hex }}
                             />
                           );
@@ -2885,9 +2553,8 @@ export const PersonalShortsStudio: React.FC = () => {
                               type="button"
                               title={c.name}
                               onClick={() => setEditingClip({ ...editingClip, custom_text_color: c.hex })}
-                              className={`w-6 h-6 border-2 border-black transition-all cursor-pointer ${
-                                isSel ? "ring-2 ring-primary scale-110 shadow-xs" : "hover:scale-105"
-                              }`}
+                              className={`w-6 h-6 border-2 border-black transition-all cursor-pointer ${isSel ? "ring-2 ring-primary scale-110 shadow-xs" : "hover:scale-105"
+                                }`}
                               style={{ backgroundColor: c.hex }}
                             />
                           );
@@ -2939,9 +2606,8 @@ export const PersonalShortsStudio: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setEditingClip({ ...editingClip, custom_all_caps: !(editingClip.custom_all_caps !== false) })}
-                          className={`px-1.5 py-0.2 border border-primary font-mono text-[9px] font-bold uppercase transition-all cursor-pointer ${
-                            editingClip.custom_all_caps !== false ? "bg-[#d5eb45] text-primary" : "bg-white text-neutral-600"
-                          }`}
+                          className={`px-1.5 py-0.2 border border-primary font-mono text-[9px] font-bold uppercase transition-all cursor-pointer ${editingClip.custom_all_caps !== false ? "bg-[#d5eb45] text-primary" : "bg-white text-neutral-600"
+                            }`}
                         >
                           {editingClip.custom_all_caps !== false ? "CAPS ON" : "Caps Off"}
                         </button>
@@ -2960,11 +2626,10 @@ export const PersonalShortsStudio: React.FC = () => {
                               key={a.id}
                               type="button"
                               onClick={() => setEditingClip({ ...editingClip, custom_animation: a.id })}
-                              className={`py-1 border border-primary font-mono text-[9px] font-bold uppercase transition-all cursor-pointer truncate ${
-                                isSel
-                                  ? "bg-primary text-on-primary shadow-[1px_1px_0px_#111111]"
-                                  : "bg-surface-container hover:bg-surface-container-highest"
-                              }`}
+                              className={`py-1 border border-primary font-mono text-[9px] font-bold uppercase transition-all cursor-pointer truncate ${isSel
+                                ? "bg-primary text-on-primary shadow-[1px_1px_0px_#111111]"
+                                : "bg-surface-container hover:bg-surface-container-highest"
+                                }`}
                             >
                               {a.label}
                             </button>
@@ -3186,24 +2851,24 @@ export const PersonalShortsStudio: React.FC = () => {
           const updatedClips = clips.map((c) =>
             c.clip_id === schedulingClip.clip_id
               ? {
-                  ...c,
-                  title: updatedFields.title,
-                  description: updatedFields.description,
-                  tags: updatedFields.tags,
-                  title_alternatives: updatedFields.title_alternatives || c.title_alternatives,
-                }
+                ...c,
+                title: updatedFields.title,
+                description: updatedFields.description,
+                tags: updatedFields.tags,
+                title_alternatives: updatedFields.title_alternatives || c.title_alternatives,
+              }
               : c
           );
           persistClipsState(updatedClips);
           setSchedulingClip((prev) =>
             prev
               ? {
-                  ...prev,
-                  title: updatedFields.title,
-                  description: updatedFields.description,
-                  tags: updatedFields.tags,
-                  title_alternatives: updatedFields.title_alternatives || prev.title_alternatives,
-                }
+                ...prev,
+                title: updatedFields.title,
+                description: updatedFields.description,
+                tags: updatedFields.tags,
+                title_alternatives: updatedFields.title_alternatives || prev.title_alternatives,
+              }
               : null
           );
         }}
